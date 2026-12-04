@@ -13,7 +13,8 @@
         \n-jarvis -> abre o Jarvis: tela cheia, só por voz, com personalidade e memória próprias (atalho: digite só -jarvis)
         \n-jarvis -voz -> voz das respostas ([número] escolhe, -teste ouve, -velocidade [n] e -tom [n] ajustam, -padrao desfaz)
         \n-jarvis -memory -> o que o Jarvis guardou (-rm chave esquece, -limpar apaga tudo)
-        \n-jarvis -humor -> a má vontade dele, de 0 a 100
+        \n-jarvis -diario -> o que ele anotou sobre as últimas conversas; é daí que ele continua (-limpar apaga)
+        \n-jarvis -humor -> a má vontade dele, de 0 a 100: muda o tom e às vezes muda por sorteio
         \n-jarvis -persona -> salva como personalidade o texto copiado (-rm apaga, -status mostra)
         \n-jarvis -model [nome] -> modelo da conversa dele
         \n-jarvis -acesso -> liga ou desliga ele enxergar e tocar na tela (e a bolinha por cima dos apps)

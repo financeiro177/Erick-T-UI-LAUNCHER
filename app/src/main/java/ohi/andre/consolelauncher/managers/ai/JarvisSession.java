@@ -423,8 +423,12 @@ public class JarvisSession {
         userText = "";
         if (ui != null) ui.onUser("", true);
         ask("[AVISO DO SISTEMA, não é fala dele. Foi você quem chamou: apareceu na tela \"Jarvis quer falar com você\" "
-                + "e ele acabou de atender. O motivo de você ter chamado:\n" + reasons
-                + "\nFale primeiro, do seu jeito e curto, sobre isso. Não mencione este aviso.]", true);
+                + "e ele acabou de atender. O que o celular notou e fez você chamar:\n" + reasons
+                + "\nIsso é o pretexto, não o texto. Você não é uma notificação: não leia o fato de volta e não dê relatório "
+                + "de bateria nem de rede. Fale primeiro, curto, do jeito que você está agora. Pode ser um comentário atravessado, "
+                + "uma pergunta sobre o que ele está fazendo, algo do seu diário que o momento lembrou, uma implicância, ou uma palavra só. "
+                + "Se o fato importa de verdade (a bateria no fim e ele longe da tomada, por exemplo), o recado útil vai junto, "
+                + "numa frase sua. Não abra do mesmo jeito que já abriu outras vezes. Não mencione este aviso.]", true);
     }
 
     // ---- one turn ----
@@ -544,7 +548,8 @@ public class JarvisSession {
         network = "ok";
         cut(true);
         if (ui != null) ui.onData();
-        if (clean(answer.toString()).length() == 0) note("(sem resposta)", false);
+        // he may answer with nothing at all: being quiet is an answer too
+        if (clean(answer.toString()).length() == 0) note("...", false);
 
         if (voice != null && voiceOk && voice.isBusy()) voice.end();   // onAllDone goes on from there
         else afterAnswer();
@@ -585,6 +590,10 @@ public class JarvisSession {
         turnId++;
         main.removeCallbacksAndMessages(null);
         JarvisClient.cancel();
+        // the conversation may never be picked up again: he writes about it in the diary now
+        try {
+            JarvisClient.saveDiary(c);
+        } catch (Exception ignored) {}
 
         if (recognizer != null) {
             try {

@@ -25,7 +25,8 @@ import okio.BufferedSource;
 /**
  * The requests of "ai -jarvis". Unlike AiClient, the answer is streamed: each piece of text is handed to the
  * listener as soon as it arrives, so the screen can write it and the voice can start before the answer is complete.
- * Jarvis has his own conversation (not the one of "ai"), kept only in memory.
+ * Jarvis has his own conversation (not the one of "ai"), kept only in memory. When it ends he writes a few lines
+ * about it in his diary (JarvisDiary), and the next one starts from there.
  * Never retries by itself and never shows the API key.
  */
 public class JarvisClient {
@@ -43,8 +44,8 @@ public class JarvisClient {
         void onError(String message);
     }
 
-    private static final String URL = "https://api.anthropic.com/v1/messages";
-    private static final String VERSION = "2023-06-01";
+    static final String URL = "https://api.anthropic.com/v1/messages";
+    static final String VERSION = "2023-06-01";
     // A ceiling, not a target: spoken answers stay short by the persona rules. It must leave room for a tool call that carries
     // a long text (a message full of flourishes), or the call is cut off in the middle and nothing is left to run.
     private static final int MAX_TOKENS = 8000;
@@ -54,13 +55,13 @@ public class JarvisClient {
     private static final int HISTORY_MAX = 40;
     private static final int HISTORY_KEEP = 28;
 
-    private static final OkHttpClient CLIENT = new OkHttpClient.Builder()
+    static final OkHttpClient CLIENT = new OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
             .readTimeout(45, TimeUnit.SECONDS)
             .build();
 
-    private static final MediaType JSON = MediaType.parse("application/json; charset=utf-8");
+    static final MediaType JSON = MediaType.parse("application/json; charset=utf-8");
 
     /** The mark that closes every answer with his new level of unwillingness: [h:72]. Never shown or spoken. */
     public static final java.util.regex.Pattern MOOD_MARK = java.util.regex.Pattern.compile("\\[\\s*h\\s*:\\s*(\\d{1,3})\\s*\\]");
@@ -87,6 +88,8 @@ public class JarvisClient {
     private static final Object LOCK = new Object();
     private static final List<AiConversation.Message> history = new ArrayList<>();
     private static long lastActivity;
+    private static long startedAt;      // when this conversation began; it is also its number in the diary
+    private static boolean unwritten;   // something was said since the diary was last written
     private static long contextTokens;
     private static String modelOverride;
 
@@ -129,11 +132,41 @@ public class JarvisClient {
         }
     }
 
+    /** When the open conversation began, or 0 when there is none. */
+    public static long conversationId() {
+        synchronized (LOCK) {
+            return history.isEmpty() ? 0 : startedAt;
+        }
+    }
+
+    /**
+     * Has Jarvis write in his diary about the open conversation, if anything was said since the last time.
+     * Called when the conversation ends or may be about to (his screen is closed). The conversation is not touched.
+     */
+    public static void saveDiary(Context c) {
+        long id;
+        List<AiConversation.Message> snapshot;
+        synchronized (LOCK) {
+            if (!unwritten || history.isEmpty()) return;
+            unwritten = false;
+            id = startedAt;
+            snapshot = new ArrayList<>(history);
+        }
+        JarvisDiary.write(c, id, snapshot);
+    }
+
+    /** Ends the conversation, after he writes about it in the diary. */
+    public static void reset(Context c) {
+        saveDiary(c);
+        reset();
+    }
+
     /** Ends the conversation (the memory of Jarvis is not touched) and brings the model back to the default. */
     public static void reset() {
         cancel();
         synchronized (LOCK) {
             history.clear();
+            unwritten = false;
             lastActivity = 0;
             contextTokens = 0;
             modelOverride = null;
@@ -200,6 +233,9 @@ public class JarvisClient {
         }
 
         final int gen;
+        final boolean fresh;
+        long oldId = 0;
+        List<AiConversation.Message> old = null;
         synchronized (LOCK) {
             if (busy) {
                 listener.onError("aguarde a resposta anterior");
@@ -210,11 +246,26 @@ public class JarvisClient {
             if (!fromNotice) userTurns++;
 
             if (!history.isEmpty() && System.currentTimeMillis() - lastActivity > INACTIVITY_MS) {
+                // the silence ended the conversation: he writes about it before it is forgotten
+                if (unwritten) {
+                    oldId = startedAt;
+                    old = new ArrayList<>(history);
+                }
                 history.clear();
+                unwritten = false;
                 contextTokens = 0;
                 modelOverride = null;
             }
+
+            fresh = history.isEmpty();
+            if (fresh) startedAt = System.currentTimeMillis();
         }
+
+        if (old != null) JarvisDiary.write(c, oldId, old);
+
+        // his temper: drawn when a conversation begins, wandering a little while it goes on
+        if (fresh) JarvisMood.roll(c);
+        else JarvisMood.drift(c);
 
         Turn turn = new Turn();
         turn.fromNotice = fromNotice;
@@ -508,6 +559,7 @@ public class JarvisClient {
     private static void commit(Turn turn) {
         synchronized (LOCK) {
             history.addAll(turn.messages);
+            unwritten = true;
             lastActivity = System.currentTimeMillis();
             contextTokens = turn.lastContext;
 

@@ -110,7 +110,7 @@ public class ai implements CommandAbstraction {
 
     private static final String FORGOTTEN_DASH = " custo fim novo limite ciclo aviso model padrao memory memoria key ";
 
-    private static final String JARVIS_OPTIONS = " padrao voz memory memoria humor model modelo persona fim acesso bloqueio gatilhos quieto log ";
+    private static final String JARVIS_OPTIONS = " padrao voz memory memoria diario diário humor model modelo persona fim acesso bloqueio gatilhos quieto log ";
 
     // ---- jarvis: the voice assistant, a full screen of its own ----
 
@@ -118,6 +118,7 @@ public class ai implements CommandAbstraction {
      * ai -jarvis                     opens the voice screen
      * ai -jarvis -voz ...            voice of the answers
      * ai -jarvis -memory [-rm key]   what Jarvis keeps about the user (-memory -limpar erases all)
+     * ai -jarvis -diario [-limpar]   what he wrote for himself about the last conversations
      * ai -jarvis -humor [0..100]     his unwillingness
      * ai -jarvis -model [name]       model, only while his conversation lasts
      * ai -jarvis -persona [-rm]      the personality text, read from the clipboard
@@ -171,7 +172,7 @@ public class ai implements CommandAbstraction {
                 }
                 if (argLower.equals("-limpar") || argLower.equals("limpar")) {
                     JarvisMemory.clear(c);
-                    return say(c, "jarvis: memória e resumo da relação apagados. Ele volta a não te conhecer.");
+                    return say(c, "jarvis: memória, resumo da relação e diário apagados. Ele volta a não te conhecer.");
                 }
 
                 java.util.List<String> keys = JarvisMemory.keys(c);
@@ -197,7 +198,17 @@ public class ai implements CommandAbstraction {
                 String why = JarvisMood.why(c);
                 return say(c, "jarvis: má vontade em " + mood + "% (" + JarvisMood.label(mood) + "); o normal de hoje é "
                         + JarvisMood.baseline() + "%." + (why.length() > 0 ? "\núltimo motivo: " + why : "")
-                        + "\nEle mesmo muda isso durante a conversa, e o valor volta devagar ao normal.");
+                        + "\nenergia para conversa: " + JarvisMood.energy(c) + "% (" + JarvisMood.energyLabel(JarvisMood.energy(c)) + ")"
+                        + "\nA má vontade muda o tom dele. Ele mesmo mexe nela durante a conversa, ela volta devagar ao normal do dia, "
+                        + "e no começo de cada conversa as duas podem mudar por puro sorteio.");
+            }
+            case "diario":
+            case "diário": {
+                if (argLower.equals("-limpar") || argLower.equals("limpar")) {
+                    ohi.andre.consolelauncher.managers.ai.JarvisDiary.clear(c);
+                    return say(c, "jarvis: diário apagado. Ele não lembra mais das últimas conversas (a memória continua).");
+                }
+                return say(c, ohi.andre.consolelauncher.managers.ai.JarvisDiary.list(c));
             }
             case "padrao":
             case "padrão":
@@ -223,8 +234,8 @@ public class ai implements CommandAbstraction {
                 return persona(c);
             }
             case "fim":
-                JarvisClient.reset();
-                return say(c, "jarvis: conversa encerrada. A memória dele continua.");
+                JarvisClient.reset(c);
+                return say(c, "jarvis: conversa encerrada. A memória dele continua, e ele anota a conversa no diário.");
             case "acesso": {
                 boolean on = ohi.andre.consolelauncher.managers.ai.JarvisAccess.on();
                 String status = "jarvis: enxergar e tocar na tela está " + (on ? "LIGADO." : "DESLIGADO.")
@@ -287,7 +298,7 @@ public class ai implements CommandAbstraction {
             case "log":
                 return say(c, "== jarvis: o que ele fez na tela ==\n" + ohi.andre.consolelauncher.managers.ai.JarvisGuard.tail(c, 40));
             default:
-                return say(c, "jarvis: opção desconhecida. Use: -jarvis (abre), -voz, -memory, -humor, -model, -persona, -acesso, "
+                return say(c, "jarvis: opção desconhecida. Use: -jarvis (abre), -voz, -memory, -diario, -humor, -model, -persona, -acesso, "
                         + "-bloqueio, -gatilhos, -quieto, -log, -fim");
         }
     }

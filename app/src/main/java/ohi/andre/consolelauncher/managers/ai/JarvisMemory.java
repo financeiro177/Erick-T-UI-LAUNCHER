@@ -73,7 +73,7 @@ public class JarvisMemory {
 
     public static void clear(Context c) {
         prefs(c).edit().clear().apply();
-        state(c).edit().remove(RELATION).apply();
+        state(c).edit().remove(RELATION).remove(JarvisDiary.KEY).apply();
     }
 
     /** A few lines, written by Jarvis, about how things are between him and the user. */

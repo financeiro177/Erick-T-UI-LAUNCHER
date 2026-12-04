@@ -44,6 +44,11 @@ import ohi.andre.consolelauncher.tuils.Tuils;
  *
  * A trigger that fires costs nothing: it only shows "Jarvis quer falar com você", with a sound.
  * The model is called when, and only when, the user answers.
+ *
+ * The small events of the phone (Wi-Fi, charger, headphones, first use of the day) do not make him call every
+ * time: each has a chance (see chance()). Somebody who comments on every cable is an alarm, not a person.
+ * What he hears about an event is a loose fact with its circumstances (the battery level, how long the Wi-Fi was
+ * out, how many times it happened today), never a line to say.
  */
 public class JarvisTriggers {
 
@@ -61,12 +66,52 @@ public class JarvisTriggers {
 
     private static final String LIST = "gatilhos", OFF = "gatilhos_desligados", PENDING = "avisos",
             QUIET = "quieto_ate", LAST_NOTICE = "aviso_em", LAST_KIND = "aviso_tipo_", SNOOZE = "aviso_adiado_ate",
+            COUNT = "conta_", COUNT_DAY = "conta_dia_",
             DAY = "dia_visto", MISSED_DAY = "sumico_dia", LAST_TALK = "conversa_em", VERSION = "versao_vista", BUDGET_CYCLE = "gasto_avisado";
 
     private static final long MIN_BETWEEN = 10L * 60 * 1000;          // between any two notices
     private static final long MIN_SAME_KIND = 2L * 60 * 60 * 1000;    // between two notices of the same built-in kind
     private static final long PENDING_LIFE = 12L * 60 * 60 * 1000;
     private static final int MAX_OWN = 40;
+
+    private static final java.util.Random RANDOM = new java.util.Random();
+
+    /**
+     * Out of 100, how often an event of this kind makes him call by himself. What is useful or rare always does;
+     * the everyday ones only sometimes. A trigger he created himself for the event always fires.
+     */
+    private static int chance(String kind) {
+        switch (kind) {
+            case BATTERY_FULL:
+            case FIRST_OF_DAY: return 60;
+            case HEADSET: return 40;
+            case PLUGGED:
+            case WIFI_LOST: return 35;
+            case WIFI_BACK: return 30;
+            case UNPLUGGED: return 20;
+            default: return 100;
+        }
+    }
+
+    /** How many times this kind of event has happened today, this one included. */
+    private static int countToday(Context c, String kind) {
+        SharedPreferences p = prefs(c);
+        String today = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
+        int n = today.equals(p.getString(COUNT_DAY + kind, "")) ? p.getInt(COUNT + kind, 0) + 1 : 1;
+        p.edit().putString(COUNT_DAY + kind, today).putInt(COUNT + kind, n).apply();
+        return n;
+    }
+
+    /** The battery level as text (" com a bateria em 43 por cento"), or nothing when the phone does not tell. */
+    private static String battery(Context c) {
+        try {
+            BatteryManager bm = (BatteryManager) c.getSystemService(Context.BATTERY_SERVICE);
+            int level = bm == null ? -1 : bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
+            return level > 0 && level <= 100 ? " com a bateria em " + level + " por cento" : "";
+        } catch (Exception e) {
+            return "";
+        }
+    }
 
     private static final String CHANNEL = "jarvis_avisos";
     private static final int NOTIFICATION = 43002;
@@ -225,15 +270,17 @@ public class JarvisTriggers {
         return "jarvis: gatilho " + kind + (on ? " ligado." : " desligado.");
     }
 
-    private static String builtinReason(String kind, String detail) {
+    /** The fact and its circumstances. It is material for him to improvise on, not a line to repeat. */
+    private static String builtinReason(Context c, String kind, String detail, int times) {
+        String again = times > 1 ? " (hoje já é a " + times + "ª vez)" : "";
         switch (kind) {
-            case BATTERY_LOW: return "a bateria do celular está acabando" + detail;
-            case BATTERY_FULL: return "a bateria chegou a cem por cento e o celular continua na tomada";
-            case PLUGGED: return "ele acabou de pôr o celular para carregar" + detail;
-            case UNPLUGGED: return "ele tirou o celular do carregador" + detail;
-            case HEADSET: return "ele acabou de conectar um fone de ouvido";
-            case WIFI_LOST: return "o Wi-Fi caiu";
-            case WIFI_BACK: return "o Wi-Fi voltou";
+            case BATTERY_LOW: return "o celular está fora da tomada" + battery(c) + again;
+            case BATTERY_FULL: return "a bateria encheu e o celular continua na tomada";
+            case PLUGGED: return "ele pôs o celular para carregar" + battery(c) + detail + again;
+            case UNPLUGGED: return "ele tirou o celular da tomada" + battery(c) + again;
+            case HEADSET: return "ele conectou um fone de ouvido" + again;
+            case WIFI_LOST: return "o Wi-Fi caiu" + again;
+            case WIFI_BACK: return "o Wi-Fi voltou" + detail + again;
             case FIRST_OF_DAY: return "é a primeira vez que ele pega o celular hoje";
             case MISSED: return "faz " + detail + " que ele não fala com você";
             case BUDGET: return "o gasto com a IA neste ciclo já passou de " + detail + " do limite";
@@ -268,8 +315,10 @@ public class JarvisTriggers {
 
         List<String> reasons = new ArrayList<>();
 
-        if (kindOn(c, kind) && now - p.getLong(LAST_KIND + kind, 0) >= MIN_SAME_KIND) {
-            reasons.add(builtinReason(kind, detail));
+        int times = countToday(c, kind);
+        boolean feelsLikeIt = chance(kind) >= 100 || RANDOM.nextInt(100) < chance(kind);
+        if (kindOn(c, kind) && feelsLikeIt && now - p.getLong(LAST_KIND + kind, 0) >= MIN_SAME_KIND) {
+            reasons.add(builtinReason(c, kind, detail, times));
         }
 
         synchronized (JarvisTriggers.class) {
@@ -471,6 +520,14 @@ public class JarvisTriggers {
 
     private static boolean watching;
     private static boolean wifi = true, fullTold;
+    private static long wifiLostAt;
+
+    private static String outFor() {
+        long minutes = wifiLostAt <= 0 ? 0 : (System.currentTimeMillis() - wifiLostAt) / 60000L;
+        if (minutes < 1) return " (ficou fora menos de um minuto)";
+        if (minutes < 90) return " (ficou fora " + minutes + " minutos)";
+        return " (ficou fora umas " + Math.round(minutes / 60.0) + " horas)";
+    }
 
     /** Called when the launcher starts: from then on the phone's events reach the triggers. No permission is needed. */
     public static synchronized void watch(Context context) {
@@ -526,14 +583,17 @@ public class JarvisTriggers {
 
                     @Override
                     public void onAvailable(Network network) {
-                        if (!wifi && !first) event(c, WIFI_BACK, "");
+                        if (!wifi && !first) event(c, WIFI_BACK, outFor());
                         wifi = true;
                         first = false;
                     }
 
                     @Override
                     public void onLost(Network network) {
-                        if (wifi && !first) event(c, WIFI_LOST, "");
+                        if (wifi && !first) {
+                            wifiLostAt = System.currentTimeMillis();
+                            event(c, WIFI_LOST, "");
+                        }
                         wifi = false;
                         first = false;
                     }
@@ -613,8 +673,11 @@ public class JarvisTriggers {
 
     public static String list(Context c) {
         StringBuilder b = new StringBuilder("== jarvis: gatilhos ==");
-        b.append("\ndo celular (ligado/desligado):");
-        for (String k : EVENT_KINDS) b.append("\n  ").append(kindOn(c, k) ? "[x] " : "[ ] ").append(k);
+        b.append("\ndo celular (ligado/desligado; os de \"às vezes\" ele só comenta quando dá vontade):");
+        for (String k : EVENT_KINDS) {
+            b.append("\n  ").append(kindOn(c, k) ? "[x] " : "[ ] ").append(k);
+            if (chance(k) < 100) b.append("  (às vezes)");
+        }
 
         List<Trigger> list = own(c);
         b.append("\n\ncriados por ele (").append(list.size()).append("):");

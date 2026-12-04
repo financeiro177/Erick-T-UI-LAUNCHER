@@ -867,11 +867,12 @@ public class SuggestionsManager {
     // runs on tap only what has nothing after it; anything with more options (or a value) is only written
     private static final String[] AI_RUN_ON_CLICK = {"-fim", "-custo"};
 
-    private static final String[] JARVIS_OPTIONS = {"-padrao", "-voz", "-memory", "-humor", "-model", "-persona", "-acesso", "-bloqueio", "-gatilhos", "-quieto", "-log", "-fim"};
+    private static final String[] JARVIS_OPTIONS = {"-padrao", "-voz", "-memory", "-diario", "-humor", "-model", "-persona", "-acesso", "-bloqueio", "-gatilhos", "-quieto", "-log", "-fim"};
     // second level of "ai -jarvis <option>": option name -> its own options
     private static final String[][] JARVIS_SUB = {
             {"voz", "-teste", "-velocidade", "-tom", "-padrao"},
             {"memory", "-rm", "-limpar"},
+            {"diario", "-limpar"},
             {"persona", "-rm", "-status"},
             {"acesso", "-status"},
             {"bloqueio", "-rm", "-padrao"},
@@ -915,6 +916,7 @@ public class SuggestionsManager {
             } else if (words.length == at + 2) {
                 String name = words[at + 1].replaceFirst("^-+", "");
                 if (name.equals("memoria")) name = "memory";
+                if (name.equals("diário")) name = "diario";
                 for (String[] sub : JARVIS_SUB) {
                     if (sub[0].equals(name)) options = java.util.Arrays.copyOfRange(sub, 1, sub.length);
                 }
